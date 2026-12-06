@@ -1,0 +1,252 @@
+================================================================================
+                    COLLEGE PLACEMENT MANAGEMENT SYSTEM
+                         COMPREHENSIVE PROJECT ANALYSIS
+================================================================================
+
+1. EXECUTIVE OVERVIEW
+--------------------------------------------------------------------------------
+The College Placement Management System is a full-stack, enterprise-grade web
+application designed to streamline and automate end-to-end campus recruitment
+drives for colleges and universities.
+
+The platform unifies three distinct user groups into a single cohesive system:
+  1. TPO Office (Operational Powerhouse - 32 Pages):
+     Full operational control for TPO Head, Placement Officers, Executives,
+     TPO Placement Coordinators, and System Administrators.
+  2. Leadership Portal (Read-Only Executive Visibility - 12 Pages):
+     Designed for Principal, Dean, Management, HODs, and Department Coordinators.
+     All mutations are blocked at the server level (HTTP 403). HODs and Department
+     Coordinators are strictly scoped to their respective departments.
+  3. Student Portal (Self-Service - 12 Pages):
+     Dedicated portal for students to track eligibility, register for drives,
+     freeze application-specific resumes, check room/seat allocations, display QR
+     entry passes, view round results, and accept or decline job offers.
+
+================================================================================
+2. TECHNICAL ARCHITECTURE & STACK
+================================================================================
+
+A. Architecture Pattern:
+   - Modern Monorepo containing decoupled client and server subdirectories.
+   - Unified scripts in root package.json for development, testing, building,
+     and running both services simultaneously.
+   - Production mode enables single-process execution: Express serves the static
+     Vite build assets and handles API requests.
+
+B. Technology Stack:
+   - Frontend:
+     * React 18.3 (Component-driven UI)
+     * Vite 5.4 (High-speed build tool and dev server)
+     * Ant Design (AntD) 5.29 (Enterprise UI component system)
+     * React Router DOM 6.30 (Client-side routing)
+     * Recharts 3.11 (Analytical visualizations: Bar, Line, Funnel)
+     * Axios (HTTP client with global interceptors)
+     * Dayjs (Date manipulation and formatting)
+     * HTML5-QRCode & QRCode.react (QR generation and live camera scanner)
+   - Backend:
+     * Node.js (v18+) & Express 5.3 (RESTful API framework)
+     * MongoDB (v6+) & Mongoose 9.12 (Object Document Modeling)
+     * JWT (jsonwebtoken) & BcryptJS (Authentication & password hashing)
+     * ExcelJS (Bidirectional spreadsheet import/export engine)
+     * PDFKit (Document & report generation)
+     * Nodemailer (SMTP email delivery)
+     * Helmet & CORS (Security headers and cross-origin controls)
+     * Morgan (HTTP request logger)
+     * Multer (Multipart file upload handling)
+
+================================================================================
+3. SYSTEM SECURITY, ACCESS CONTROL & RBAC
+================================================================================
+
+A. Role-Based Access Control (RBAC):
+   - TPO Roles: TPO Head, Placement Officer, Placement Executive, TPO Placement
+     Coordinator, System Administrator.
+     * Granular module permissions: view, create, edit, delete, publish across
+       19 functional modules (students, drives, rooms, results, etc.).
+   - Leadership/Admin Roles: Principal, Dean, Management, HOD, Department Placement
+     Coordinator.
+     * Server-side enforcement: `enforceAdminReadOnly` middleware intercepts and
+       rejects any non-GET request with HTTP 403 Forbidden.
+   - Department Scoping:
+     * HOD and Department Placement Coordinator queries are automatically filtered
+       by their assigned department ID on MongoDB queries (`deptScope`).
+     * Prevents cross-department data exposure regardless of client-side requests.
+   - Student Isolation:
+     * Students are constrained to `/api/me/*` endpoints, query-bound to their
+       own student ID.
+     * Access to resource endpoints (`/api/r/*`) is blocked by `requirePortal`.
+
+B. Data Protection & Auditability:
+   - Account Security: 5 consecutive failed login attempts lock account for 15 mins.
+   - Audit Logging: Every create, update, delete, status transition, export, and
+     login is recorded in `AuditLog` with before/after state diffs.
+   - Field Privacy: Sensitive internal company notes and government identification
+     numbers (Aadhaar, PAN) are dynamically stripped for non-TPO roles.
+   - Immutability / Locking: Room allocations, attendance records, and round
+     results can be locked to prevent unauthorized tampering.
+
+================================================================================
+4. DATA MODELS & DATABASE SCHEMA TAXONOMY
+================================================================================
+
+The Mongoose data model is categorized into 7 domain clusters:
+
+1. System Models:
+   - User: Credentials, portal roles, granular module permissions, lockout counters.
+   - Setting: System-wide configurations (college metadata, academic defaults,
+     student limits, dream-company multiplier, SMTP, WhatsApp credentials).
+   - AuditLog: Immutable compliance trail tracking actions, actor IP, and diffs.
+
+2. Academic Models:
+   - AcademicYear: E.g., 2026-2027, linking programs and batches.
+   - Department: Engineering and sciences branches (CSE, ECE, MECH, etc.).
+   - Program: B.Tech, M.Tech, MCA, etc., tied to departments.
+   - Batch: Graduation class groups.
+
+3. Student Models:
+   - Student: Comprehensive profile including academic marks (10th, 12th, Diploma,
+     UG, PG, current CGPA), active/total backlogs, skills, projects, certifications,
+     internships, and placement status (Unplaced, In Process, Placed, Opted Out).
+   - Resume: Multi-version resume repository per student.
+   - AttendanceCorrection: Student dispute workflow for missed/incorrect attendance.
+
+4. Company Models:
+   - Company: Recruiter directory, HR contacts, industry type, tier, documents,
+     and private TPO relationship notes.
+
+5. Drive Models:
+   - Drive: Central drive entity specifying recruitment type (Full-time, Internship),
+     compensation package (Fixed, Range, Stipend, Bond), schedule, and workflow state.
+   - JobDescription: Detailed job roles, attachments, and responsibilities.
+   - EligibilityRule: Reusable rule templates.
+
+6. Process & Workflow Models:
+   - EligibleStudent: Snapshot of eligible students generated per drive.
+   - Registration: Applications submitted by students, freezing resume version.
+   - Room: Physical infrastructure master (capacity, computers, projectors).
+   - RoomAllocation: Hall ticket seating allocations with conflict checks.
+   - Attendance: Check-in records marked via Tap, QR, roll number, or Excel.
+   - Round: Drive interview stages (Aptitude, Coding, GD, Technical, HR).
+   - RoundResult: Candidate scores, qualification status, and cutoff tags.
+   - Selection: Shortlisted and final selected candidates.
+   - Offer: Job offer issuance, compensation breakdown, acceptance deadlines.
+   - Placement: Official placement records confirming student hiring.
+
+7. Communication Models:
+   - Notification: Broadcast/targeted notifications across Portal, Email, WhatsApp, SMS.
+   - NotificationDelivery: Per-recipient delivery receipts, tracking failures/retries.
+
+================================================================================
+5. END-TO-END RECRUITMENT WORKFLOW
+================================================================================
+
+Step 1: Drive Creation & Configuration (8-Step Wizard)
+  - Basic Info -> Package & Compensation -> Schedule & Deadlines -> Eligibility
+    Criteria (with live count preview) -> JD Upload -> Registration Settings
+    (resumes, declarations, quotas) -> Round Setup -> Instructions.
+
+Step 2: Eligibility Computation & Publishing
+  - Rule Engine runs hard filters (department, batch, degree) and soft filters
+    (CGPA, 10th/12th percentages, active backlogs, attendance, skills).
+  - Evaluates Dream-Company Rule: If a placed student applies, package must exceed
+    configured multiplier (e.g. 1.5x) of their existing best offer.
+  - Generates `EligibleStudent` list; manual TPO overrides supported with audit trail.
+  - On publish, multi-channel broadcast notifies all eligible students.
+
+Step 3: Student Registration Window
+  - Background scheduler opens and closes registration automatically based on
+    configured ISO timestamps.
+  - Students select an active resume version, accept declarations, and register.
+  - Application creates frozen resume snapshot.
+
+Step 4: Infrastructure & Room Allocation
+  - Automated seating algorithms: Roll number-wise, alphabetical, department-wise,
+    or random distribution across selected rooms.
+  - Triple-conflict detection: Checks room availability, room time overlaps, and
+    prevents double-booking students across parallel drives.
+
+Step 5: Multi-Modal Attendance & Verification
+  - Check-in options: Real-time QR scanner (student portal displays dynamic QR pass),
+    one-tap manual toggle, roll-number search, or bulk Excel upload.
+  - TPO locks attendance; students can submit Attendance Correction requests
+    with supporting documents.
+
+Step 6: Round Progression & Result Processing
+  - Fast keyboard-navigable score entry (Enter jumps to next student).
+  - Bulk score import via Excel.
+  - Automated cutoff scoring: marks students 'Qualified' or 'Not Qualified'.
+  - "Publish Results" automation:
+    * Advances qualified candidates to the next round's candidate pool.
+    * Updates student dashboards and fires notifications.
+    * If final round: automatically populates Final Selections.
+
+Step 7: Offer Release, Acceptance & Placement
+  - TPO releases offers with response deadlines.
+  - Students view CTC breakdown and accept/decline on their portal.
+  - Accepted offers automatically generate official `Placement` records.
+  - Analytics count placements based on Settings ("Offer Accepted" vs "Joined").
+
+================================================================================
+6. CLIENT-SIDE ROUTING & PORTAL INTERFACES (56 TOTAL PAGES)
+================================================================================
+
+A. TPO Office Portal (/tpo/* - 32 Pages):
+   - Dashboard: High-level KPIs, funnel conversion charts, urgent attention alerts.
+   - Academic Masters: Academic years, departments, programs, batches, student master.
+   - Corporate Relations: Company directory, placement drives, JD repository.
+   - Pre-Drive Ops: Eligibility rule builder, eligible candidate list, registrations.
+   - Drive Day Ops: Room master, seating allocation matrix, drive attendance.
+   - Rounds & Results: Round manager, round attendance, score entry, shortlists,
+     final selections.
+   - Post-Drive Ops: Offers management, confirmed placement registry.
+   - System & Insights: Multi-channel notification center, 24 analytical reports,
+     placement schedule calendar, system settings, user management, audit logs.
+
+B. Leadership Portal (/admin/* - 12 Pages):
+   - Executive Dashboard: High-level overview, department comparison tables.
+   - Placement Data: Drives, company directory, student directory, schedule.
+   - Analytics Suite: Department analytics (with deep-dive drill-downs),
+     company recruitment analytics, round results viewer, offers overview.
+   - Reporting & Downloads: Comprehensive placement reports and download center.
+
+C. Student Portal (/student/* - 12 Pages):
+   - Student Dashboard: Placement status timeline, KPIs, open drives, notifications.
+   - Profile & Resumes: 6-section academic/skills profile, multi-version resume manager.
+   - Drive Interaction: Drive catalog, active registrations, upcoming schedule.
+   - Operations & Results: QR attendance pass, round progression tracker, scorecards,
+     received offers (with accept/decline action buttons).
+
+================================================================================
+7. KEY INTEGRATION & EXTENSION POINTS
+================================================================================
+
+1. Communication Providers:
+   - Email: Nodemailer supports any SMTP server (tested with TLS/SSL).
+   - WhatsApp: Meta Cloud API integration (v27.0 Graph API with Bearer token) +
+     fallback 'Simulated' development mode.
+   - SMS: Pluggable HTTP sender architecture with 'Simulated' fallback.
+
+2. Document & Spreadsheet Processing:
+   - ExcelJS handles bulk student imports, company imports, attendance imports,
+     result score imports, and dynamic multi-sheet reporting exports.
+   - Pre-validation preview displays rejected rows and schema errors prior to saving.
+
+3. File Storage:
+   - Local storage in `server/uploads` using unguessable cryptographically secure names.
+   - Ready for cloud object storage abstraction (AWS S3, Google Cloud Storage).
+
+================================================================================
+8. SUMMARY ASSESSMENT & HIGHLIGHTS
+================================================================================
+
+- Completeness: Production-ready enterprise implementation covering every nuance
+  of campus placements (eligibility logic, room clashes, QR passes, offer deadlines).
+- Strict Security: Clean separation of privileges, server-side enforced read-only
+  guards for leadership, department-level scoping, and comprehensive audit trails.
+- UX & Productivity: Batch operations, spreadsheet workflows, one-click demo logins,
+  and step trackers with actionable guidance.
+- Maintainability: Well-organized service layers (`workflow.js`, `operations.js`,
+  `eligibility.js`, `notify.js`), unified schema registries (`schemas.js`), and
+  reusable table/form components (`DataTable`, `ResourceDrawer`, `FieldGrid`).
+================================================================================
+
